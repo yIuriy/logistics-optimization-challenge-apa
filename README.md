@@ -1,8 +1,6 @@
-<!-- Figures come from the Figma file "README figures" (frames 00 to 07). The animated chart comes from results/*.json. -->
+<!-- The four figures come from the Figma file "README figures" (frames 01, 03, 05 and 10). -->
 
-<p align="center">
-  <img src="docs/figures/readme-hero.png" alt="Wave Order Picking. The genetic algorithm reached 98.41% of the best official value on average, the official checker accepted 60 of 60 solutions, the run covered 30 instances of datasets B and X, and the exact algorithm proved 2 optima." width="100%">
-</p>
+<h1 align="center">Wave Order Picking</h1>
 
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.13%2B-2e5bd8" alt="Python 3.13 or newer">
@@ -36,8 +34,6 @@ A Mercado Livre warehouse keeps items in aisles, and customer orders wait in a b
 
 The official example has 5 orders, 5 items and 5 aisles. Its best wave collects fewer units than another valid wave, and it wins because it visits only two aisles. That trade between more units and more aisles is the heart of the problem.
 
-![Three valid waves of the 5 × 5 example. Wave A gives 5 ÷ 2 = 2.5, wave B gives 12 ÷ 3 = 4 and wave C, the optimal one, gives 10 ÷ 2 = 5.](docs/figures/readme-comparing-waves.png)
-
 <details>
 <summary><b>Size of the instances we solved</b></summary>
 
@@ -54,25 +50,6 @@ The formal statement and the file formats are in [docs/problem.md](docs/problem.
 
 Both algorithms read the same instance, write the same solution format and pass through the official checker. Only the search in the middle changes. A wave is two sets of yes or no choices, one per order (`x[o]`) and one per aisle (`y[a]`).
 
-![Pipeline from the instance file to the official checker, the two decision variables x[o] and y[a], and the model: maximize units divided by visited aisles, subject to the unit limits and enough stock for every item.](docs/figures/readme-modeling.png)
-
-The diagram below is the same flow as a Mermaid chart, which GitHub lets you zoom and drag.
-
-```mermaid
-flowchart LR
-    A["data/*.txt<br/>instance file"] --> B["instance.py<br/>read_instance"]
-    B --> C{"method in<br/>configs/*.json"}
-    C -->|exact| D["Dinkelbach<br/>guess λ"]
-    D --> E["HiGHS solves<br/>max units − λ · aisles"]
-    E -->|"maximum > 0"| D
-    E -->|"maximum = 0<br/>or time limit"| G
-    C -->|genetic| F["population of<br/>aisle bit vectors"]
-    F --> H["tournament → crossover<br/>→ mutation → decoder"]
-    H -->|"time left"| F
-    H -->|"time limit"| G["solution .txt<br/>+ run .json"]
-    G --> I["checker.py<br/>feasible? objective"]
-```
-
 ### Exact algorithm: Dinkelbach with HiGHS
 
 The objective is a fraction, so the exact algorithm uses the **Dinkelbach method**. It guesses a ratio λ and asks the solver [HiGHS](https://highs.dev/) for the wave that maximizes `units − λ · aisles`, a mixed integer linear program where every order and every aisle is a 0 or 1 variable. When the maximum reaches 0, no wave beats λ, and λ is the proven optimum. If the time limit ends first, the algorithm returns its best wave together with a lower bound and an upper bound for the optimum. Code in [src/order_selection/exact_algorithm.py](src/order_selection/exact_algorithm.py).
@@ -81,9 +58,11 @@ The objective is a fraction, so the exact algorithm uses the **Dinkelbach method
 
 ### Genetic algorithm: one bit per aisle
 
-The genetic algorithm writes a wave as a vector with **one bit per aisle**, where 1 means the picker visits that aisle. A decoder turns the visited aisles into the orders their stock can serve, from the largest order to the smallest, while the wave stays within `UB`. Each generation picks parents by tournament, mixes their bits by uniform crossover, flips bits by mutation and decodes the children. The best wave found is kept apart and is the final answer. Code in [src/order_selection/genetic_algorithm.py](src/order_selection/genetic_algorithm.py).
+The genetic algorithm chooses the aisles first and the orders after. Each individual is a vector with **one bit per aisle**, where 1 means the picker visits that aisle. A decoder sums the stock of the visited aisles, goes through the orders from the largest to the smallest and keeps each order whose units still fit, while the wave stays within `UB`. The fitness is the units of the wave divided by the visited aisles. Each generation picks parents by tournament, mixes their bits by uniform crossover and flips bits by mutation. The best wave found is kept apart and is the final answer. Code in [src/order_selection/genetic_algorithm.py](src/order_selection/genetic_algorithm.py).
 
-![The chromosome with one bit per aisle, the four steps of the decoder and the five steps of one generation, with the parameters of the final run.](docs/figures/readme-genetic-algorithm.png)
+The figure follows the official 5 × 5 example. The bits `01001` open aisles 1 and 4, and the decoder turns their stock into orders 3, 2 and 4, with fitness 9 ÷ 2 = 4.5. A child of two parents then opens only aisle 4 and reaches 5 ÷ 1 = 5.0, the best ratio of the example.
+
+![Worked example on the 5 × 5 instance. Step 1: the bits 01001 open aisles 1 and 4, whose stock per item is 2, 2, 4, 1 and 3. Step 2: orders go from the largest to the smallest. Order 3 enters, order 0 stays out because it needs 3 units of item 0, order 2 enters, order 1 stays out because order 3 took the only unit of item 3, and order 4 enters. The wave has 9 units on 2 aisles, fitness 4.5. Step 3: parents 01001 and 00011 make the child 00001 by uniform crossover, which visits only aisle 4, serves orders 2 and 1 and reaches 5 ÷ 1 = 5.0.](docs/figures/readme-genetic-algorithm.png)
 
 > [!TIP]
 > The search space of the genetic algorithm has one bit per aisle (at most 483), while the exact algorithm also carries one variable per order (up to 68k). Searching only aisles keeps each individual small, and the decoder fills in the orders.
@@ -108,10 +87,6 @@ The final run (commit `e957035`) used datasets B and X, 600 seconds per instance
 | Exact algorithm proved the optimum (`b_instance_0007` and `x_instance_0002`)     |  2 of 30 |
 | Genetic algorithm beat the exact algorithm (the other 2 are ties at the optimum) | 28 of 30 |
 
-The animation replays the best wave of the genetic algorithm over the 600 seconds of three instances. Two of them show the exact algorithm stopping far below the best official value, and the third is the worst result of the genetic algorithm (`x_instance_0004`, 92.97%). The dashed line is where the exact algorithm stopped.
-
-![Animated chart. On b_instance_0012 and x_instance_0014 the genetic algorithm climbs to 98.21% and 98.98% while the exact algorithm stops at 31.3% and 11.2%. On x_instance_0004 the genetic algorithm reaches 92.97% and the exact algorithm 88.1%.](docs/figures/readme-genetic-evolution.gif)
-
 > [!NOTE]
 > The exact algorithm reached the time limit in 28 instances. In those, its result is the best wave found so far, and its upper bound shows how far the optimum could still be. The upper bounds of every instance are in [results/summary.md](results/summary.md).
 
@@ -129,8 +104,6 @@ The animation replays the best wave of the genetic algorithm over the 600 second
 </details>
 
 ## 4. How to run
-
-![Three steps: install and test with uv, run a configuration file, then check a solution and open the web interface. Below, the five keys of configs/run.json.](docs/figures/readme-how-to-run.png)
 
 You need [uv](https://docs.astral.sh/uv/), a Python package manager that also installs Python 3.13. The web interface also needs Node.js.
 
@@ -174,8 +147,6 @@ uv run python -m order_selection.server   # open http://localhost:8000
 ```
 
 The page shows the final batch of `results/` and runs the genetic algorithm with parameters chosen on screen. Those runs go to `results/web/` (ignored by git), so they never overwrite the final batch. For development, `npm run dev` in `frontend/` forwards `/api` to the server on port 8000.
-
-![Results tab of the web interface, with the mean percent of each algorithm per dataset and a bar chart per instance.](docs/figures/readme-web-interface.png)
 
 <details>
 <summary><b>Repository layout</b></summary>
